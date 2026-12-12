@@ -2,20 +2,166 @@
 #include <webkit2/webkit2.h>
 #include <gtk/gtk.h>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <algorithm>
+#include <linux/joystick.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <cstring>
+#include <cerrno>
+#include "kiosk_logic.h"
+
+// The joystick is polled from the GTK main loop every poll_interval_ms.
+// While no controller is open, /dev/input is rescanned only every
+// rescan_ticks polls (about once a second) instead of on every poll.
+static const guint poll_interval_ms = 16;
+static const int rescan_ticks = 60;
+
+static int js_fd = -1;
+static WebKitWebView *g_web_view = nullptr;
+
+static void setup_persistent_cookies(WebKitWebContext *context) {
+    WebKitCookieManager *cookie_manager = webkit_web_context_get_cookie_manager(context);
+    webkit_cookie_manager_set_accept_policy(cookie_manager, WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
+    kiosk::DataEnvironment env;
+    env.xdg_data_home = std::getenv("XDG_DATA_HOME");
+    env.home = std::getenv("HOME");
+    const std::optional<std::string> cookie_dir = kiosk::cookie_dir(env);
+    if (!cookie_dir) {
+        g_warning("neither XDG_DATA_HOME nor HOME is set; cookies will not persist");
+        return;
+    }
+    if (g_mkdir_with_parents(cookie_dir->c_str(), 0700) != 0) {
+        g_warning("cannot create %s: %s; cookies will not persist", cookie_dir->c_str(), g_strerror(errno));
+        return;
+    }
+    const std::string cookie_file = *cookie_dir + "/cookies.sqlite";
+    webkit_cookie_manager_set_persistent_storage(cookie_manager, cookie_file.c_str(),
+                                                 WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+}
+
+static int open_joystick() {
+    DIR *dir = opendir("/dev/input");
+    if (dir == nullptr) {
+        return -1;
+    }
+    struct dirent *entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+        if (std::strncmp(entry->d_name, "js", 2) == 0) {
+            std::string path = std::string("/dev/input/") + entry->d_name;
+            int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            if (fd >= 0) {
+                closedir(dir);
+                return fd;
+            }
+        }
+    }
+    closedir(dir);
+    return -1;
+}
+
+static void inject_key_event(WebKitWebView *web_view, guint keyval) {
+    GtkWidget *widget = GTK_WIDGET(web_view);
+    GdkWindow *gdk_window = gtk_widget_get_window(widget);
+    if (gdk_window == nullptr) {
+        return;
+    }
+    GdkEvent *press = gdk_event_new(GDK_KEY_PRESS);
+    press->key.window = static_cast<GdkWindow *>(g_object_ref(gdk_window));
+    press->key.keyval = keyval;
+    press->key.send_event = TRUE;
+    press->key.time = GDK_CURRENT_TIME;
+    gtk_main_do_event(press);
+
+    GdkEvent *release = gdk_event_new(GDK_KEY_RELEASE);
+    release->key.window = static_cast<GdkWindow *>(g_object_ref(gdk_window));
+    release->key.keyval = keyval;
+    release->key.send_event = TRUE;
+    release->key.time = GDK_CURRENT_TIME;
+    gtk_main_do_event(release);
+
+    gdk_event_free(press);
+    gdk_event_free(release);
+}
+
+static void perform(kiosk::Action action) {
+    switch (action) {
+    case kiosk::Action::Left:
+        inject_key_event(g_web_view, GDK_KEY_Left);
+        break;
+    case kiosk::Action::Right:
+        inject_key_event(g_web_view, GDK_KEY_Right);
+        break;
+    case kiosk::Action::Up:
+        inject_key_event(g_web_view, GDK_KEY_Up);
+        break;
+    case kiosk::Action::Down:
+        inject_key_event(g_web_view, GDK_KEY_Down);
+        break;
+    case kiosk::Action::Activate:
+        inject_key_event(g_web_view, GDK_KEY_Return);
+        break;
+    case kiosk::Action::Back:
+        webkit_web_view_go_back(g_web_view);
+        break;
+    case kiosk::Action::Home:
+        webkit_web_view_load_uri(g_web_view, kiosk::home_url(std::getenv("KIOSK_URL")).c_str());
+        break;
+    case kiosk::Action::None:
+        break;
+    }
+}
+
+static gboolean poll_joystick(gpointer user_data) {
+    (void)user_data;
+    static kiosk::AxisTracker axes;
+    static int rescan_countdown = 0;
+    if (js_fd < 0) {
+        if (rescan_countdown > 0) {
+            --rescan_countdown;
+            return TRUE;
+        }
+        rescan_countdown = rescan_ticks;
+        js_fd = open_joystick();
+        return TRUE;
+    }
+    struct js_event event{};
+    ssize_t count = read(js_fd, &event, sizeof(event));
+    while (count == static_cast<ssize_t>(sizeof(event))) {
+        if (event.type == JS_EVENT_BUTTON) {
+            if (event.value == 1) {
+                perform(kiosk::button_action(event.number));
+            }
+        } else if (event.type == JS_EVENT_AXIS) {
+            perform(axes.update({event.number, event.value}));
+        }
+        count = read(js_fd, &event, sizeof(event));
+    }
+    // A drained queue fails with EAGAIN (or EINTR; the next poll retries).
+    // Any other outcome, including end of file and a short read, which do
+    // not set errno, means the controller is gone: close it so that a
+    // later poll can find it again once it is plugged back in.
+    const bool drained = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+    if (!drained) {
+        close(js_fd);
+        js_fd = -1;
+        axes.reset();
+    }
+    return TRUE;
+}
 
 extern "C" {
 void activate(GtkApplication *app, gpointer user_data) {
     (void)user_data;
-    const auto url{[]() {
-        const auto *char_url = std::getenv("KIOSK_URL");
-        if (char_url == nullptr) {
-            return std::string("https://example.com/");
-        }
-        return std::string(char_url);
-    }()};
-    WebKitWebView *web_view = WEBKIT_WEB_VIEW(webkit_web_view_new());
+    const std::string url = kiosk::home_url(std::getenv("KIOSK_URL"));
+
+    WebKitWebContext *context = webkit_web_context_get_default();
+    setup_persistent_cookies(context);
+
+    WebKitWebView *web_view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context));
+    g_web_view = web_view;
     WebKitSettings *settings = webkit_settings_new();
     webkit_settings_set_enable_javascript(settings, gtk_true());
     webkit_settings_set_enable_java(settings, gtk_false());
@@ -29,6 +175,9 @@ void activate(GtkApplication *app, gpointer user_data) {
     gtk_window_fullscreen(GTK_WINDOW(window));
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(web_view));
     gtk_widget_show_all(GTK_WIDGET(window));
+
+    js_fd = open_joystick();
+    g_timeout_add(poll_interval_ms, poll_joystick, nullptr);
 }
 }
 
@@ -36,5 +185,8 @@ int main(int argc, char **argv) {
     std::shared_ptr<GtkApplication> p_app{gtk_application_new(nullptr, G_APPLICATION_FLAGS_NONE), g_object_unref};
     g_signal_connect(p_app.get(), "activate", G_CALLBACK(activate), nullptr);
     const auto status = g_application_run(G_APPLICATION(p_app.get()), argc, argv);
+    if (js_fd >= 0) {
+        close(js_fd);
+    }
     return status;
 }

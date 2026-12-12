@@ -6,9 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# Every job names its runner image (ubuntu-26.04, not ubuntu-latest) and the
+# lint job installs version-suffixed LLVM tools, so that the compiler, lcov,
+# clang-format and clang-tidy only change when this file changes.
+# Actions from outside GitHub's own actions/ organisation are pinned to a full
+# commit SHA (the tag is in the trailing comment): a tag can be moved to other
+# code, a commit cannot.
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +36,17 @@ jobs:
       - name: Build
         run: make
 
+      - name: Unit tests
+        run: make test
+
       - name: Build with coverage
         run: make coverage-build
 
       - name: Generate coverage report
         run: make coverage
+
+      - name: Check coverage floor
+        run: make coverage-check
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
@@ -51,7 +63,7 @@ jobs:
           retention-days: 30
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v4
@@ -70,11 +82,119 @@ jobs:
             libgtk-3-dev \
             libwebkit2gtk-4.1-dev \
             libboost-all-dev \
-            clang-format \
-            clang-tidy
+            clang-format-21 \
+            clang-tidy-21
 
       - name: clang-format
-        run: make format-check
+        run: make format-check CLANG_FORMAT=clang-format-21
 
       - name: clang-tidy
-        run: make tidy
+        run: make tidy CLANG_TIDY=clang-tidy-21
+
+  package:
+    runs-on: ubuntu-26.04
+    needs: build
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libboost-coroutine-dev \
+            libboost-context-dev \
+            dpkg-dev \
+            debhelper \
+            fakeroot
+
+      # Built from debian/ (control, rules, postinst, changelog), so the
+      # package CI publishes is the one `dpkg-buildpackage` gives anyone.
+      - name: Build deb package
+        run: |
+          dpkg-buildpackage -b -us -uc
+          cp ../gkiosk_1.0.0-1_amd64.deb .
+          dpkg-deb --info gkiosk_1.0.0-1_amd64.deb
+          dpkg-deb --contents gkiosk_1.0.0-1_amd64.deb
+
+      - name: Install and check deb package
+        run: |
+          sudo apt-get install -y ./gkiosk_1.0.0-1_amd64.deb
+          test -x /usr/bin/gkiosk
+          getent passwd kiosk
+          systemd-analyze verify gkiosk.service
+          # Installing the package must not enable or start the kiosk.
+          test "$(systemctl is-enabled gkiosk.service)" = disabled
+          ! systemctl is-active --quiet gkiosk.service
+
+      - name: Upload deb package
+        uses: actions/upload-artifact@v4
+        with:
+          name: gkiosk-deb
+          path: gkiosk_1.0.0-1_amd64.deb
+          retention-days: 90
+
+  nixos-image:
+    runs-on: ubuntu-26.04
+    needs: build
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # nixpkgs is pinned by flake.lock, not by a channel.
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build NixOS ISO image
+        run: nix build .#iso --out-link result
+
+      - name: Copy ISO
+        run: cp result/iso/gkiosk.iso gkiosk.iso
+
+      - name: Upload NixOS ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: gkiosk-nixos-iso
+          path: gkiosk.iso
+          retention-days: 90
+
+  release:
+    runs-on: ubuntu-26.04
+    needs: [lint, package, nixos-image]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download deb package
+        uses: actions/download-artifact@v4
+        with:
+          name: gkiosk-deb
+
+      - name: Download NixOS ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: gkiosk-nixos-iso
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: v1.0.0-build.${{ github.run_number }}
+          name: gKiosk Build ${{ github.run_number }}
+          files: |
+            gkiosk_1.0.0-1_amd64.deb
+            gkiosk.iso
+          generate_release_notes: true
