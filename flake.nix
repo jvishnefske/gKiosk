@@ -2,7 +2,7 @@
   description = "gKiosk - minimal kiosk web browser and bootable NixOS image";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-24.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
   outputs = { self, nixpkgs }:
@@ -22,7 +22,7 @@
       inherit system;
       modules = [
         ({ config, pkgs, lib, ... }: {
-          system.stateVersion = "24.11";
+          system.stateVersion = "26.11";
 
           boot.loader.systemd-boot.enable = true;
           boot.loader.efi.canTouchEfiVariables = true;
@@ -38,8 +38,11 @@
             enable = true;
             user = "kiosk";
             program = "${gkiosk}/bin/gkiosk";
+            # XDG_DATA_HOME is set here because the cage service does not see
+            # environment.variables (those only reach login shells).
             environment = {
               KIOSK_URL = "https://example.com/";
+              XDG_DATA_HOME = "/var/lib/gkiosk";
             };
           };
 
@@ -47,10 +50,6 @@
           systemd.tmpfiles.rules = [
             "d /var/lib/gkiosk 0700 kiosk kiosk -"
           ];
-
-          environment.variables = {
-            XDG_DATA_HOME = "/var/lib/gkiosk";
-          };
 
           users.users.kiosk = {
             isSystemUser = true;
@@ -76,8 +75,8 @@
           services.getty.autologinUser = "kiosk";
 
           # Build ISO image
+          image.fileName = "gkiosk.iso";
           isoImage = {
-            isoName = "gkiosk.iso";
             makeEfiBootable = true;
             makeUsbBootable = true;
           };
