@@ -9,6 +9,9 @@ on:
 # Every job names its runner image (ubuntu-26.04, not ubuntu-latest) and the
 # lint job installs version-suffixed LLVM tools, so that the compiler, lcov,
 # clang-format and clang-tidy only change when this file changes.
+# Actions from outside GitHub's own actions/ organisation are pinned to a full
+# commit SHA (the tag is in the trailing comment): a tag can be moved to other
+# code, a commit cannot.
 jobs:
   build:
     runs-on: ubuntu-26.04
@@ -148,7 +151,7 @@ jobs:
           submodules: recursive
 
       # nixpkgs is pinned by flake.lock, not by a channel.
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -187,7 +190,7 @@ jobs:
           name: gkiosk-nixos-iso
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: v1.0.0-build.${{ github.run_number }}
           name: gKiosk Build ${{ github.run_number }}
