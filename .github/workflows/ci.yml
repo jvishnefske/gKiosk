@@ -6,9 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# Every job names its runner image (ubuntu-26.04, not ubuntu-latest) and the
+# lint job installs version-suffixed LLVM tools, so that the compiler, lcov,
+# clang-format and clang-tidy only change when this file changes.
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +33,17 @@ jobs:
       - name: Build
         run: make
 
+      - name: Unit tests
+        run: make test
+
       - name: Build with coverage
         run: make coverage-build
 
       - name: Generate coverage report
         run: make coverage
+
+      - name: Check coverage floor
+        run: make coverage-check
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
@@ -51,7 +60,7 @@ jobs:
           retention-days: 30
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: actions/checkout@v4
@@ -70,17 +79,17 @@ jobs:
             libgtk-3-dev \
             libwebkit2gtk-4.1-dev \
             libboost-all-dev \
-            clang-format \
-            clang-tidy
+            clang-format-21 \
+            clang-tidy-21
 
       - name: clang-format
-        run: make format-check
+        run: make format-check CLANG_FORMAT=clang-format-21
 
       - name: clang-tidy
-        run: make tidy
+        run: make tidy CLANG_TIDY=clang-tidy-21
 
   package:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: build
 
     steps:
@@ -100,54 +109,37 @@ jobs:
             libboost-coroutine-dev \
             libboost-context-dev \
             dpkg-dev \
+            debhelper \
             fakeroot
 
-      - name: Build project
+      # Built from debian/ (control, rules, postinst, changelog), so the
+      # package CI publishes is the one `dpkg-buildpackage` gives anyone.
+      - name: Build deb package
         run: |
-          cmake -B build -S . -GNinja -DCMAKE_INSTALL_PREFIX=/usr
-          cmake --build build
+          dpkg-buildpackage -b -us -uc
+          cp ../gkiosk_1.0.0-1_amd64.deb .
+          dpkg-deb --info gkiosk_1.0.0-1_amd64.deb
+          dpkg-deb --contents gkiosk_1.0.0-1_amd64.deb
 
-      - name: Create deb package
+      - name: Install and check deb package
         run: |
-          PKG_DIR=$(mktemp -d)
-          mkdir -p "${PKG_DIR}/usr/bin"
-          mkdir -p "${PKG_DIR}/lib/systemd/system"
-          mkdir -p "${PKG_DIR}/etc/gkiosk"
-          mkdir -p "${PKG_DIR}/DEBIAN"
-
-          cp build/gKiosk "${PKG_DIR}/usr/bin/gkiosk"
-          chmod 0755 "${PKG_DIR}/usr/bin/gkiosk"
-
-          cp gkiosk.service "${PKG_DIR}/lib/systemd/system/gkiosk.service"
-          chmod 0644 "${PKG_DIR}/lib/systemd/system/gkiosk.service"
-
-          printf '%s\n' \
-            "Package: gkiosk" \
-            "Version: 1.0.0" \
-            "Section: web" \
-            "Priority: optional" \
-            "Architecture: amd64" \
-            "Depends: libgtk-3-0, libwebkit2gtk-4.1-0" \
-            "Maintainer: gKiosk Developers <dev@example.com>" \
-            "Description: Lightweight fullscreen kiosk web browser" \
-            " gKiosk is a GTK3/WebKit2 kiosk browser for Linux that displays a" \
-            " fullscreen web page. Features persistent cookies and gamepad support." \
-            > "${PKG_DIR}/DEBIAN/control"
-
-          cp debian/postinst "${PKG_DIR}/DEBIAN/postinst"
-          chmod 0755 "${PKG_DIR}/DEBIAN/postinst"
-
-          fakeroot dpkg-deb --build "${PKG_DIR}" gkiosk_1.0.0_amd64.deb
+          sudo apt-get install -y ./gkiosk_1.0.0-1_amd64.deb
+          test -x /usr/bin/gkiosk
+          getent passwd kiosk
+          systemd-analyze verify gkiosk.service
+          # Installing the package must not enable or start the kiosk.
+          test "$(systemctl is-enabled gkiosk.service)" = disabled
+          ! systemctl is-active --quiet gkiosk.service
 
       - name: Upload deb package
         uses: actions/upload-artifact@v4
         with:
           name: gkiosk-deb
-          path: gkiosk_1.0.0_amd64.deb
+          path: gkiosk_1.0.0-1_amd64.deb
           retention-days: 90
 
   nixos-image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: build
 
     steps:
@@ -155,9 +147,9 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: cachix/install-nix-action@v27
+      # nixpkgs is pinned by flake.lock, not by a channel.
+      - uses: cachix/install-nix-action@v31
         with:
-          nix_path: nixpkgs=channel:nixos-24.11
           extra_nix_config: |
             experimental-features = nix-command flakes
 
@@ -175,8 +167,8 @@ jobs:
           retention-days: 90
 
   release:
-    runs-on: ubuntu-latest
-    needs: [package, nixos-image]
+    runs-on: ubuntu-26.04
+    needs: [lint, package, nixos-image]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
       contents: write
@@ -200,6 +192,6 @@ jobs:
           tag_name: v1.0.0-build.${{ github.run_number }}
           name: gKiosk Build ${{ github.run_number }}
           files: |
-            gkiosk_1.0.0_amd64.deb
+            gkiosk_1.0.0-1_amd64.deb
             gkiosk.iso
           generate_release_notes: true
