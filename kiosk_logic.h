@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 /**
@@ -60,9 +61,12 @@ class AxisTracker {
 
 /**
  * Directory holding the cookie database: $XDG_DATA_HOME/gkiosk, else
- * $HOME/.local/share/gkiosk, else /tmp/gkiosk. Null means "not set".
+ * $HOME/.local/share/gkiosk. A null or empty variable counts as unset.
+ * With neither set there is no private place to keep cookies and the
+ * result is empty: a fixed path under /tmp could be created first by any
+ * other local user, who would then own the kiosk's session cookies.
  */
-std::string cookie_dir(const DataEnvironment &env);
+std::optional<std::string> cookie_dir(const DataEnvironment &env);
 
 /** URL to show: KIOSK_URL when set, otherwise https://example.com/. */
 std::string home_url(const char *kiosk_url);

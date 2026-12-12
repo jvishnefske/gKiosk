@@ -25,6 +25,8 @@ int sign_beyond(int value, int threshold) {
 
 bool is_horizontal(std::uint8_t number) { return number == axis_left_stick_x || number == axis_dpad_x; }
 
+bool is_set(const char *variable) { return variable != nullptr && *variable != '\0'; }
+
 } // namespace
 
 Action button_action(std::uint8_t number) {
@@ -73,14 +75,14 @@ Action AxisTracker::update(AxisEvent event) {
 
 void AxisTracker::reset() { m_previous.fill(0); }
 
-std::string cookie_dir(const DataEnvironment &env) {
-    if (env.xdg_data_home != nullptr) {
+std::optional<std::string> cookie_dir(const DataEnvironment &env) {
+    if (is_set(env.xdg_data_home)) {
         return std::string(env.xdg_data_home) + "/gkiosk";
     }
-    if (env.home != nullptr) {
+    if (is_set(env.home)) {
         return std::string(env.home) + "/.local/share/gkiosk";
     }
-    return "/tmp/gkiosk";
+    return std::nullopt;
 }
 
 std::string home_url(const char *kiosk_url) {

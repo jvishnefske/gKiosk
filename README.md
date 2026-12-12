@@ -48,7 +48,7 @@ make lint    # clang-format and clang-tidy checks
 | Environment Variable | Default | Description |
 |---------------------|---------|-------------|
 | `KIOSK_URL` | `https://example.com/` | URL to display in kiosk mode |
-| `XDG_DATA_HOME` | `$HOME/.local/share` | Cookies are stored in `$XDG_DATA_HOME/gkiosk/cookies.sqlite` |
+| `XDG_DATA_HOME` | `$HOME/.local/share` | Cookies are stored in `$XDG_DATA_HOME/gkiosk/cookies.sqlite`. With neither this nor `HOME` set, cookies are kept in memory only |
 
 ## Gamepad
 

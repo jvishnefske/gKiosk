@@ -95,7 +95,12 @@ void test_tracker_reset_forgets_held_directions() {
 
 void test_cookie_dir() {
     kiosk::DataEnvironment env;
-    expect(kiosk::cookie_dir(env) == "/tmp/gkiosk", "last-resort fallback");
+    expect(!kiosk::cookie_dir(env).has_value(), "no directory when neither variable is set");
+
+    env.xdg_data_home = "";
+    env.home = "";
+    expect(!kiosk::cookie_dir(env).has_value(), "empty variables count as unset");
+    env.xdg_data_home = nullptr;
 
     env.home = "/home/kiosk";
     expect(kiosk::cookie_dir(env) == "/home/kiosk/.local/share/gkiosk", "HOME fallback");
@@ -105,6 +110,10 @@ void test_cookie_dir() {
 
     env.home = nullptr;
     expect(kiosk::cookie_dir(env) == "/data/gkiosk", "XDG_DATA_HOME alone");
+
+    env.xdg_data_home = "";
+    env.home = "/home/kiosk";
+    expect(kiosk::cookie_dir(env) == "/home/kiosk/.local/share/gkiosk", "empty XDG_DATA_HOME falls back to HOME");
 }
 
 void test_home_url() {

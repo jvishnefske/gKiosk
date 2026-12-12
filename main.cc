@@ -2,6 +2,7 @@
 #include <webkit2/webkit2.h>
 #include <gtk/gtk.h>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <algorithm>
 #include <linux/joystick.h>
@@ -23,17 +24,22 @@ static WebKitWebView *g_web_view = nullptr;
 
 static void setup_persistent_cookies(WebKitWebContext *context) {
     WebKitCookieManager *cookie_manager = webkit_web_context_get_cookie_manager(context);
+    webkit_cookie_manager_set_accept_policy(cookie_manager, WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
     kiosk::DataEnvironment env;
     env.xdg_data_home = std::getenv("XDG_DATA_HOME");
     env.home = std::getenv("HOME");
-    const std::string cookie_dir = kiosk::cookie_dir(env);
-    if (g_mkdir_with_parents(cookie_dir.c_str(), 0700) != 0) {
-        g_warning("cannot create %s: %s; cookies will not persist", cookie_dir.c_str(), g_strerror(errno));
+    const std::optional<std::string> cookie_dir = kiosk::cookie_dir(env);
+    if (!cookie_dir) {
+        g_warning("neither XDG_DATA_HOME nor HOME is set; cookies will not persist");
+        return;
     }
-    const std::string cookie_file = cookie_dir + "/cookies.sqlite";
+    if (g_mkdir_with_parents(cookie_dir->c_str(), 0700) != 0) {
+        g_warning("cannot create %s: %s; cookies will not persist", cookie_dir->c_str(), g_strerror(errno));
+        return;
+    }
+    const std::string cookie_file = *cookie_dir + "/cookies.sqlite";
     webkit_cookie_manager_set_persistent_storage(cookie_manager, cookie_file.c_str(),
                                                  WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
-    webkit_cookie_manager_set_accept_policy(cookie_manager, WEBKIT_COOKIE_POLICY_ACCEPT_NO_THIRD_PARTY);
 }
 
 static int open_joystick() {
