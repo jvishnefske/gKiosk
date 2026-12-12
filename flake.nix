@@ -74,8 +74,10 @@
           # Auto-login, no display manager
           services.getty.autologinUser = "kiosk";
 
-          # Build ISO image
-          image.fileName = "gkiosk.iso";
+          # Build ISO image as iso/gkiosk.iso. iso-image.nix names the file
+          # after image.baseName (and sets it itself, hence mkForce); it
+          # does not look at image.fileName.
+          image.baseName = lib.mkForce "gkiosk";
           isoImage = {
             makeEfiBootable = true;
             makeUsbBootable = true;
