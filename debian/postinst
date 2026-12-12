@@ -4,7 +4,9 @@ set -e
 case "$1" in
     configure)
         if ! getent passwd kiosk >/dev/null 2>&1; then
-            adduser --system --group --home /nonexistent --no-create-home \
+            # /var/lib/gkiosk is the service's StateDirectory; systemd
+            # creates it with the right owner when the service starts.
+            adduser --system --group --home /var/lib/gkiosk --no-create-home \
                 --shell /usr/sbin/nologin kiosk
         fi
         systemctl daemon-reload || true

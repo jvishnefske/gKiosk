@@ -15,8 +15,7 @@ Package: gkiosk
 Architecture: any
 Depends: ${shlibs:Depends},
          ${misc:Depends},
-         libgtk-3-0,
-         libwebkit2gtk-4.1-0
+         adduser
 Description: Lightweight fullscreen kiosk web browser
  gKiosk is a GTK3/WebKit2 kiosk browser for Linux that displays a
  fullscreen web page. Ideal for digital signage, point-of-sale displays,

@@ -1,12 +1,18 @@
 [Unit]
 Description=gKiosk Fullscreen Web Kiosk Browser
-After=graphical-session.target network-online.target
+After=systemd-user-sessions.service display-manager.service network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 Environment=DISPLAY=:0
 Environment=KIOSK_URL=https://example.com/
+# Cookies and caches live in /var/lib/gkiosk and /var/cache/gkiosk, which
+# systemd creates and hands to the kiosk user.
+StateDirectory=gkiosk
+CacheDirectory=gkiosk
+Environment=XDG_DATA_HOME=/var/lib/gkiosk
+Environment=XDG_CACHE_HOME=/var/cache/gkiosk
 EnvironmentFile=-/etc/gkiosk/environment
 ExecStart=/usr/bin/gkiosk
 Restart=on-failure
@@ -14,4 +20,6 @@ RestartSec=5
 User=kiosk
 
 [Install]
-WantedBy=graphical-session.target
+# graphical.target, not graphical-session.target: the latter only exists
+# in per-user systemd instances, so a system unit wanted by it never starts.
+WantedBy=graphical.target

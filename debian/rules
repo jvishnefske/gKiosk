@@ -8,7 +8,18 @@ override_dh_auto_configure:
 override_dh_auto_build:
 	cmake --build build
 
+override_dh_auto_test:
+	ctest --test-dir build --output-on-failure
+
 override_dh_auto_install:
 	install -D -m 0755 build/gKiosk debian/gkiosk/usr/bin/gkiosk
-	install -D -m 0644 gkiosk.service debian/gkiosk/lib/systemd/system/gkiosk.service
+	install -D -m 0644 gkiosk.service debian/gkiosk/usr/lib/systemd/system/gkiosk.service
 	install -d debian/gkiosk/etc/gkiosk
+
+override_dh_auto_clean:
+	rm -rf build
+
+# The kiosk needs a display and a site-specific KIOSK_URL, so installing
+# the package must not enable or start the service by itself.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start
