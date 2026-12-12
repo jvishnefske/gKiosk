@@ -1,4 +1,16 @@
 cmake-build*/
+coverage-build/
+coverage-report/
+# nix build output link
+/result
+# dpkg-buildpackage output
+/build/
+/debian/gkiosk/
+/debian/.debhelper/
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper
+/debian/debhelper-build-stamp
 .idea
 ### C++ template
 # Prerequisites
