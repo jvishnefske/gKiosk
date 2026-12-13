@@ -1,3 +1,0 @@
-[submodule "boost-headers"]
-	path = boost-headers
-	url = https://github.com/jvishnefske/boost-headers

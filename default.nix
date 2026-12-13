@@ -17,9 +17,7 @@ stdenv.mkDerivation {
   cmakeFlags = [ "-GNinja" ];
 
   # Only the kiosk and its unit test are built. taskHelper is a scratch
-  # program that is not installed and only compiles against the Boost 1.78
-  # headers of the boost-headers submodule, which a flake build does not
-  # fetch.
+  # program that is not installed.
   ninjaFlags = [ "gKiosk" "kiosk_logic_test" ];
 
   doCheck = true;

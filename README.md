@@ -29,14 +29,13 @@ KIOSK_URL=https://your-site.com ./cmake-build/gKiosk
 
 - GTK+ 3.0
 - WebKit2GTK 4.1
-- Boost (coroutine, context)
+- Boost (Asio and Context, for taskHelper)
 - CMake 3.20+
 - Ninja build system
 
 ## Building
 
 ```bash
-git submodule update --init   # boost-headers, needed by taskHelper
 make clean   # Remove build artifacts
 make         # Configure and build
 make test    # Unit tests (gamepad mapping, cookie path)

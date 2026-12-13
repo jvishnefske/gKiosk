@@ -19,8 +19,14 @@
 static const guint poll_interval_ms = 16;
 static const int rescan_ticks = 60;
 
-static int js_fd = -1;
-static WebKitWebView *g_web_view = nullptr;
+// Everything the callbacks share. main() owns the one instance and hands it
+// to GTK as the callbacks' user data, so no mutable state is global.
+struct Kiosk {
+    WebKitWebView *web_view = nullptr;
+    int js_fd = -1;
+    int rescan_countdown = 0;
+    kiosk::AxisTracker axes;
+};
 
 static void setup_persistent_cookies(WebKitWebContext *context) {
     WebKitCookieManager *cookie_manager = webkit_web_context_get_cookie_manager(context);
@@ -47,7 +53,7 @@ static int open_joystick() {
     if (dir == nullptr) {
         return -1;
     }
-    struct dirent *entry = nullptr;
+    const struct dirent *entry = nullptr;
     while ((entry = readdir(dir)) != nullptr) {
         if (std::strncmp(entry->d_name, "js", 2) == 0) {
             std::string path = std::string("/dev/input/") + entry->d_name;
@@ -63,7 +69,7 @@ static int open_joystick() {
 }
 
 static void inject_key_event(WebKitWebView *web_view, guint keyval) {
-    GtkWidget *widget = GTK_WIDGET(web_view);
+    auto *widget = GTK_WIDGET(web_view);
     GdkWindow *gdk_window = gtk_widget_get_window(widget);
     if (gdk_window == nullptr) {
         return;
@@ -86,85 +92,82 @@ static void inject_key_event(WebKitWebView *web_view, guint keyval) {
     gdk_event_free(release);
 }
 
-static void perform(kiosk::Action action) {
+static void perform(WebKitWebView *web_view, kiosk::Action action) {
+    using enum kiosk::Action;
     switch (action) {
-    case kiosk::Action::Left:
-        inject_key_event(g_web_view, GDK_KEY_Left);
+    case Left:
+        inject_key_event(web_view, GDK_KEY_Left);
         break;
-    case kiosk::Action::Right:
-        inject_key_event(g_web_view, GDK_KEY_Right);
+    case Right:
+        inject_key_event(web_view, GDK_KEY_Right);
         break;
-    case kiosk::Action::Up:
-        inject_key_event(g_web_view, GDK_KEY_Up);
+    case Up:
+        inject_key_event(web_view, GDK_KEY_Up);
         break;
-    case kiosk::Action::Down:
-        inject_key_event(g_web_view, GDK_KEY_Down);
+    case Down:
+        inject_key_event(web_view, GDK_KEY_Down);
         break;
-    case kiosk::Action::Activate:
-        inject_key_event(g_web_view, GDK_KEY_Return);
+    case Activate:
+        inject_key_event(web_view, GDK_KEY_Return);
         break;
-    case kiosk::Action::Back:
-        webkit_web_view_go_back(g_web_view);
+    case Back:
+        webkit_web_view_go_back(web_view);
         break;
-    case kiosk::Action::Home:
-        webkit_web_view_load_uri(g_web_view, kiosk::home_url(std::getenv("KIOSK_URL")).c_str());
+    case Home:
+        webkit_web_view_load_uri(web_view, kiosk::home_url(std::getenv("KIOSK_URL")).c_str());
         break;
-    case kiosk::Action::None:
+    case None:
         break;
     }
 }
 
 static gboolean poll_joystick(gpointer user_data) {
-    (void)user_data;
-    static kiosk::AxisTracker axes;
-    static int rescan_countdown = 0;
-    if (js_fd < 0) {
-        if (rescan_countdown > 0) {
-            --rescan_countdown;
+    auto *state = static_cast<Kiosk *>(user_data);
+    if (state->js_fd < 0) {
+        if (state->rescan_countdown > 0) {
+            --state->rescan_countdown;
             return TRUE;
         }
-        rescan_countdown = rescan_ticks;
-        js_fd = open_joystick();
+        state->rescan_countdown = rescan_ticks;
+        state->js_fd = open_joystick();
         return TRUE;
     }
-    struct js_event event{};
-    ssize_t count = read(js_fd, &event, sizeof(event));
+    struct js_event event {};
+    ssize_t count = read(state->js_fd, &event, sizeof(event));
     while (count == static_cast<ssize_t>(sizeof(event))) {
         if (event.type == JS_EVENT_BUTTON) {
             if (event.value == 1) {
-                perform(kiosk::button_action(event.number));
+                perform(state->web_view, kiosk::button_action(event.number));
             }
         } else if (event.type == JS_EVENT_AXIS) {
-            perform(axes.update({event.number, event.value}));
+            perform(state->web_view, state->axes.update({event.number, event.value}));
         }
-        count = read(js_fd, &event, sizeof(event));
+        count = read(state->js_fd, &event, sizeof(event));
     }
     // A drained queue fails with EAGAIN (or EINTR; the next poll retries).
     // Any other outcome, including end of file and a short read, which do
     // not set errno, means the controller is gone: close it so that a
     // later poll can find it again once it is plugged back in.
-    const bool drained = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
-    if (!drained) {
-        close(js_fd);
-        js_fd = -1;
-        axes.reset();
+    if (const bool drained = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR); !drained) {
+        close(state->js_fd);
+        state->js_fd = -1;
+        state->axes.reset();
     }
     return TRUE;
 }
 
 extern "C" {
 void activate(GtkApplication *app, gpointer user_data) {
-    (void)user_data;
+    auto *state = static_cast<Kiosk *>(user_data);
     const std::string url = kiosk::home_url(std::getenv("KIOSK_URL"));
 
     WebKitWebContext *context = webkit_web_context_get_default();
     setup_persistent_cookies(context);
 
     WebKitWebView *web_view = WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context));
-    g_web_view = web_view;
+    state->web_view = web_view;
     WebKitSettings *settings = webkit_settings_new();
     webkit_settings_set_enable_javascript(settings, gtk_true());
-    webkit_settings_set_enable_java(settings, gtk_false());
     webkit_settings_set_enable_caret_browsing(settings, gtk_false());
     webkit_settings_set_enable_developer_extras(settings, gtk_true());
     webkit_settings_set_enable_fullscreen(settings, gtk_true());
@@ -176,17 +179,18 @@ void activate(GtkApplication *app, gpointer user_data) {
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(web_view));
     gtk_widget_show_all(GTK_WIDGET(window));
 
-    js_fd = open_joystick();
-    g_timeout_add(poll_interval_ms, poll_joystick, nullptr);
+    state->js_fd = open_joystick();
+    g_timeout_add(poll_interval_ms, poll_joystick, state);
 }
 }
 
 int main(int argc, char **argv) {
-    std::shared_ptr<GtkApplication> p_app{gtk_application_new(nullptr, G_APPLICATION_FLAGS_NONE), g_object_unref};
-    g_signal_connect(p_app.get(), "activate", G_CALLBACK(activate), nullptr);
+    Kiosk state;
+    std::shared_ptr<GtkApplication> p_app{gtk_application_new(nullptr, G_APPLICATION_DEFAULT_FLAGS), g_object_unref};
+    g_signal_connect(p_app.get(), "activate", G_CALLBACK(activate), &state);
     const auto status = g_application_run(G_APPLICATION(p_app.get()), argc, argv);
-    if (js_fd >= 0) {
-        close(js_fd);
+    if (state.js_fd >= 0) {
+        close(state.js_fd);
     }
     return status;
 }

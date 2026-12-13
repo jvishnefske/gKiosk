@@ -30,15 +30,16 @@ bool is_set(const char *variable) { return variable != nullptr && *variable != '
 } // namespace
 
 Action button_action(std::uint8_t number) {
+    using enum Action;
     switch (number) {
     case button_a:
-        return Action::Activate;
+        return Activate;
     case button_b:
-        return Action::Back;
+        return Back;
     case button_select:
-        return Action::Home;
+        return Home;
     default:
-        return Action::None;
+        return None;
     }
 }
 
@@ -56,21 +57,22 @@ int axis_direction(AxisEvent event) {
 }
 
 Action AxisTracker::update(AxisEvent event) {
+    using enum Action;
     if (event.number >= m_previous.size()) {
-        return Action::None;
+        return None;
     }
     const int direction = axis_direction(event);
     if (direction == m_previous.at(event.number)) {
-        return Action::None;
+        return None;
     }
     m_previous.at(event.number) = direction;
     if (direction == 0) {
-        return Action::None;
+        return None;
     }
     if (is_horizontal(event.number)) {
-        return direction < 0 ? Action::Left : Action::Right;
+        return direction < 0 ? Left : Right;
     }
-    return direction < 0 ? Action::Up : Action::Down;
+    return direction < 0 ? Up : Down;
 }
 
 void AxisTracker::reset() { m_previous.fill(0); }
