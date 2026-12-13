@@ -132,7 +132,7 @@ static gboolean poll_joystick(gpointer user_data) {
         state->js_fd = open_joystick();
         return TRUE;
     }
-    struct js_event event {};
+    struct js_event event{};
     ssize_t count = read(state->js_fd, &event, sizeof(event));
     while (count == static_cast<ssize_t>(sizeof(event))) {
         if (event.type == JS_EVENT_BUTTON) {
