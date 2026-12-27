@@ -38,15 +38,22 @@ KIOSK_URL=https://your-site.com ./cmake-build/gKiosk
 ```bash
 make clean   # Remove build artifacts
 make         # Configure and build
-make test    # Unit tests (gamepad mapping, cookie path)
+make test    # Unit tests (gamepad mapping, controller reading, cookie path)
 make lint    # clang-format and clang-tidy checks
+make coverage coverage-check  # Coverage build, unit tests and smoke_test.sh under xvfb-run
 ```
+
+`make coverage` writes an lcov HTML report to `coverage-report/` and
+`coverage-build/sonarqube.xml` (gcovr, SonarQube generic format), which CI
+sends to SonarCloud. `smoke_test.sh` starts the real kiosk on a virtual
+display, drives it with a fake controller and stops it with SIGTERM.
 
 ## Configuration
 
 | Environment Variable | Default | Description |
 |---------------------|---------|-------------|
 | `KIOSK_URL` | `https://example.com/` | URL to display in kiosk mode |
+| `KIOSK_JOYSTICK` | first `/dev/input/js*` | Controller device to read instead of scanning `/dev/input` |
 | `XDG_DATA_HOME` | `$HOME/.local/share` | Cookies are stored in `$XDG_DATA_HOME/gkiosk/cookies.sqlite`. With neither this nor `HOME` set, cookies are kept in memory only |
 
 ## Gamepad
@@ -59,6 +66,8 @@ make lint    # clang-format and clang-tidy checks
 | Select | Reload the `KIOSK_URL` page |
 
 A controller can be plugged in or removed while the kiosk runs; it is picked up again within about a second.
+
+SIGTERM (as sent by `systemctl stop`) and SIGINT end the kiosk cleanly.
 
 ## Packaging
 

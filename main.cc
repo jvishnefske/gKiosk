@@ -5,12 +5,11 @@
 #include <optional>
 #include <string>
 #include <algorithm>
-#include <linux/joystick.h>
-#include <fcntl.h>
+#include <glib-unix.h>
 #include <unistd.h>
-#include <dirent.h>
-#include <cstring>
 #include <cerrno>
+#include <csignal>
+#include "joystick.h"
 #include "kiosk_logic.h"
 
 // The joystick is polled from the GTK main loop every poll_interval_ms.
@@ -48,24 +47,14 @@ static void setup_persistent_cookies(WebKitWebContext *context) {
                                                  WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
 }
 
+// The controller to read: KIOSK_JOYSTICK when set, else the first
+// /dev/input/js* device.
 static int open_joystick() {
-    DIR *dir = opendir("/dev/input");
-    if (dir == nullptr) {
-        return -1;
+    const char *device = std::getenv("KIOSK_JOYSTICK");
+    if (device != nullptr && *device != '\0') {
+        return kiosk::open_joystick_device(device);
     }
-    const struct dirent *entry = nullptr;
-    while ((entry = readdir(dir)) != nullptr) {
-        if (std::strncmp(entry->d_name, "js", 2) == 0) {
-            std::string path = std::string("/dev/input/") + entry->d_name;
-            int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-            if (fd >= 0) {
-                closedir(dir);
-                return fd;
-            }
-        }
-    }
-    closedir(dir);
-    return -1;
+    return kiosk::find_joystick("/dev/input");
 }
 
 static void inject_key_event(WebKitWebView *web_view, guint keyval) {
@@ -132,23 +121,11 @@ static gboolean poll_joystick(gpointer user_data) {
         state->js_fd = open_joystick();
         return TRUE;
     }
-    struct js_event event{};
-    ssize_t count = read(state->js_fd, &event, sizeof(event));
-    while (count == static_cast<ssize_t>(sizeof(event))) {
-        if (event.type == JS_EVENT_BUTTON) {
-            if (event.value == 1) {
-                perform(state->web_view, kiosk::button_action(event.number));
-            }
-        } else if (event.type == JS_EVENT_AXIS) {
-            perform(state->web_view, state->axes.update({event.number, event.value}));
-        }
-        count = read(state->js_fd, &event, sizeof(event));
-    }
-    // A drained queue fails with EAGAIN (or EINTR; the next poll retries).
-    // Any other outcome, including end of file and a short read, which do
-    // not set errno, means the controller is gone: close it so that a
-    // later poll can find it again once it is plugged back in.
-    if (const bool drained = count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR); !drained) {
+    const auto result = kiosk::read_events(state->js_fd, state->axes,
+                                           [state](kiosk::Action action) { perform(state->web_view, action); });
+    // Once the controller is gone, close it so that a later poll can find it
+    // again when it is plugged back in.
+    if (result == kiosk::ReadResult::Disconnected) {
         close(state->js_fd);
         state->js_fd = -1;
         state->axes.reset();
@@ -184,10 +161,19 @@ void activate(GtkApplication *app, gpointer user_data) {
 }
 }
 
+// SIGTERM (systemctl stop) and SIGINT end the main loop, so that main()
+// returns normally: the controller is closed and WebKit shuts down cleanly.
+static gboolean quit_on_signal(gpointer user_data) {
+    g_application_quit(G_APPLICATION(user_data));
+    return G_SOURCE_CONTINUE;
+}
+
 int main(int argc, char **argv) {
     Kiosk state;
     std::shared_ptr<GtkApplication> p_app{gtk_application_new(nullptr, G_APPLICATION_DEFAULT_FLAGS), g_object_unref};
     g_signal_connect(p_app.get(), "activate", G_CALLBACK(activate), &state);
+    g_unix_signal_add(SIGTERM, quit_on_signal, p_app.get());
+    g_unix_signal_add(SIGINT, quit_on_signal, p_app.get());
     const auto status = g_application_run(G_APPLICATION(p_app.get()), argc, argv);
     if (state.js_fd >= 0) {
         close(state.js_fd);

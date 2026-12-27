@@ -16,9 +16,9 @@ stdenv.mkDerivation {
 
   cmakeFlags = [ "-GNinja" ];
 
-  # Only the kiosk and its unit test are built. taskHelper is a scratch
+  # Only the kiosk and its unit tests are built. taskHelper is a scratch
   # program that is not installed.
-  ninjaFlags = [ "gKiosk" "kiosk_logic_test" ];
+  ninjaFlags = [ "gKiosk" "kiosk_logic_test" "joystick_test" ];
 
   doCheck = true;
   checkPhase = ''
