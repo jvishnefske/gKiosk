@@ -1,6 +1,9 @@
 #include "joystick.h"
 
 #include <array>
+#include <cstddef>
+#include <filesystem>
+#include <span>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -62,10 +65,10 @@ class Pipe {
         event.type = wanted.type;
         event.number = wanted.number;
         event.value = wanted.value;
-        write_bytes(&event, sizeof(event));
+        write_bytes(std::as_bytes(std::span(&event, 1)));
     }
-    void write_bytes(const void *data, std::size_t size) const {
-        if (write(m_fds[1], data, size) != static_cast<ssize_t>(size)) {
+    void write_bytes(std::span<const std::byte> bytes) const {
+        if (write(m_fds[1], bytes.data(), bytes.size()) != static_cast<ssize_t>(bytes.size())) {
             std::perror("write");
             std::exit(2);
         }
@@ -100,14 +103,14 @@ void test_buttons_and_axes(Checker &expect) {
     ReadResult result{};
     const auto actions = drain(pipe.reader(), axes, result);
     expect(result == ReadResult::Drained, "an emptied queue counts as drained");
-    const std::vector<kiosk::Action> wanted{Activate, Right, None, Up, Home};
+    const std::vector wanted{Activate, Right, None, Up, Home};
     expect(actions == wanted, "presses and axis changes become actions in order");
 
     // The tracker keeps its state between reads: the held stick is no news.
     pipe.write_event({JS_EVENT_AXIS, 0, 32767});
     pipe.write_event({JS_EVENT_AXIS, 0, 0});
     const auto later = drain(pipe.reader(), axes, result);
-    expect(later == std::vector<kiosk::Action>{None, None}, "held then centred stick asks for nothing");
+    expect(later == std::vector{None, None}, "held then centred stick asks for nothing");
     expect(result == ReadResult::Drained, "second read drains too");
 }
 
@@ -118,15 +121,15 @@ void test_disconnect(Checker &expect) {
     pipe.close_writer();
     ReadResult result{};
     const auto actions = drain(pipe.reader(), axes, result);
-    expect(actions == std::vector<kiosk::Action>{Back}, "queued events are read before end of file");
+    expect(actions == std::vector{Back}, "queued events are read before end of file");
     expect(result == ReadResult::Disconnected, "end of file means the controller is gone");
 }
 
 void test_short_read(Checker &expect) {
     Pipe pipe;
     kiosk::AxisTracker axes;
-    const std::array<char, 3> partial{1, 2, 3};
-    pipe.write_bytes(partial.data(), partial.size());
+    const std::array partial{std::byte{1}, std::byte{2}, std::byte{3}};
+    pipe.write_bytes(partial);
     ReadResult result{};
     const auto actions = drain(pipe.reader(), axes, result);
     expect(actions.empty(), "a partial event is not acted on");
@@ -144,7 +147,8 @@ void test_bad_descriptor(Checker &expect) {
 class TempDir {
   public:
     TempDir() {
-        std::string pattern = "/tmp/gkiosk-test-XXXXXX";
+        // mkdtemp creates the directory with mode 0700, under TMPDIR.
+        std::string pattern = (std::filesystem::temp_directory_path() / "gkiosk-test-XXXXXX").string();
         if (mkdtemp(pattern.data()) == nullptr) {
             std::perror("mkdtemp");
             std::exit(2);

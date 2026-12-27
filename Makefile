@@ -46,12 +46,12 @@ coverage: coverage-build
 	@echo "Coverage report generated in coverage-report/index.html"
 
 # Line coverage floor in percent, checked in CI for the code without a GUI
-# (kiosk_logic.cc, joystick.cc and taskHelper.cpp, all fully covered when
+# (kiosk_logic.cc, joystick.cc/.h and taskHelper.cpp, all fully covered when
 # the check was added). Raise it when coverage rises; do not lower it to get
 # green. main.cc is measured by the smoke test and sent to SonarCloud, but
 # is not part of this figure: it depends on WebKit and the display server.
 COVERAGE_FLOOR = 100
-COVERAGE_FLOOR_FILES = '*/kiosk_logic.cc' '*/joystick.cc' '*/taskHelper.cpp'
+COVERAGE_FLOOR_FILES = '*/kiosk_logic.cc' '*/joystick.cc' '*/joystick.h' '*/taskHelper.cpp'
 
 coverage-check:
 	lcov --extract coverage-build/coverage.info $(COVERAGE_FLOOR_FILES) --output-file coverage-build/floor.info
