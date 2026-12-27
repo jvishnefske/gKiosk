@@ -23,7 +23,8 @@ coverage-build: coverage-build/build.ninja
 # Generate coverage reports (requires lcov, gcovr and, for the smoke test,
 # xvfb-run). The unit tests and taskHelper run directly; gKiosk itself runs
 # in smoke_test.sh on a virtual display, so main.cc is measured too.
-# Removed from the lcov report: system and Boost headers ('/usr/*' on Debian
+# Left out of the lcov report: system and Boost headers (already when
+# capturing, so that lcov's consistency checks never look at them) ('/usr/*' on Debian
 # and Ubuntu, '/nix/*' on NixOS, '*/boost/*'), which are not this project's
 # code, and the unit tests themselves ('*_test.cc'), whose failure-reporting
 # lines only run when a test fails and would otherwise count as uncovered.
@@ -39,7 +40,8 @@ coverage: coverage-build
 	./coverage-build/joystick_test
 	$(XVFB_RUN) ./smoke_test.sh coverage-build/gKiosk
 	@echo "Generating coverage report..."
-	lcov --capture --directory coverage-build --output-file coverage-build/coverage.info --ignore-errors source
+	lcov --capture --directory coverage-build --output-file coverage-build/coverage.info --ignore-errors source,unused \
+		--exclude '/usr/*' --exclude '/nix/*' --exclude '*/boost/*'
 	lcov --remove coverage-build/coverage.info '/usr/*' '/nix/*' '*/boost/*' '*_test.cc' --output-file coverage-build/coverage.info --ignore-errors unused
 	genhtml coverage-build/coverage.info --output-directory coverage-report
 	$(GCOVR) --root . --object-directory coverage-build --exclude-directories 'coverage-build/CMakeFiles/[0-9.]+' --exclude '.*_test\.cc$$' --sonarqube coverage-build/sonarqube.xml --print-summary
