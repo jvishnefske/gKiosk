@@ -11,8 +11,9 @@ find_package(Threads REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
 
-# Gamepad mapping and path logic without GTK/WebKit, so it can be unit tested.
-add_library(kiosk_logic STATIC kiosk_logic.cc)
+# Gamepad mapping, controller reading and path logic without GTK/WebKit, so
+# it can be unit tested.
+add_library(kiosk_logic STATIC kiosk_logic.cc joystick.cc)
 target_compile_features(kiosk_logic PUBLIC cxx_std_20)
 target_compile_options(kiosk_logic PRIVATE -Werror=all -Werror=extra -Werror=pedantic)
 
@@ -25,6 +26,10 @@ add_executable(kiosk_logic_test kiosk_logic_test.cc)
 target_link_libraries(kiosk_logic_test PRIVATE kiosk_logic)
 target_compile_options(kiosk_logic_test PRIVATE -Werror=all -Werror=extra -Werror=pedantic)
 add_test(NAME kiosk_logic_test COMMAND kiosk_logic_test)
+add_executable(joystick_test joystick_test.cc)
+target_link_libraries(joystick_test PRIVATE kiosk_logic)
+target_compile_options(joystick_test PRIVATE -Werror=all -Werror=extra -Werror=pedantic)
+add_test(NAME joystick_test COMMAND joystick_test)
 
 macro(sanitize TARGET)
     target_compile_options(${TARGET} PRIVATE -fsanitize=undefined -fsanitize=address)
@@ -40,5 +45,6 @@ if(sanitize)
     sanitize(kiosk_logic)
     sanitize(gKiosk)
     sanitize(kiosk_logic_test)
+    sanitize(joystick_test)
     sanitize(taskHelper)
 endif()
