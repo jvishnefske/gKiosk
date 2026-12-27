@@ -65,8 +65,9 @@ if [ ! -d "$work/data/gkiosk" ]; then
     exit 1
 fi
 
-# 2. No controller and no place for cookies: the kiosk still runs.
-run "no HOME" 3 -u HOME -u XDG_DATA_HOME KIOSK_JOYSTICK="$work/absent"
+# 2. No KIOSK_JOYSTICK (so /dev/input is scanned) and no place for
+#    cookies: the kiosk still runs.
+run "no HOME" 3 -u HOME -u XDG_DATA_HOME -u KIOSK_JOYSTICK
 
 # 3. A cookie directory that cannot be created: the kiosk still runs.
 touch "$work/file"
