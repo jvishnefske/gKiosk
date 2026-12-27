@@ -30,6 +30,9 @@ coverage-build: coverage-build/build.ninja
 # lines only run when a test fails and would otherwise count as uncovered.
 # coverage-build/sonarqube.xml is the same data in SonarQube's generic
 # coverage format, for the SonarCloud scan (sonar.coverageReportPaths).
+# Its branches are the ones in the source: the exception-handling edges gcc
+# adds to every call that may throw, and branches gcc marks unreachable,
+# are not counted (gcovr --exclude-throw-branches/--exclude-unreachable-branches).
 XVFB_RUN ?= xvfb-run -a
 GCOVR ?= gcovr
 
@@ -44,7 +47,8 @@ coverage: coverage-build
 		--exclude '/usr/*' --exclude '/nix/*' --exclude '*/boost/*'
 	lcov --remove coverage-build/coverage.info '/usr/*' '/nix/*' '*/boost/*' '*_test.cc' --output-file coverage-build/coverage.info --ignore-errors unused
 	genhtml coverage-build/coverage.info --output-directory coverage-report
-	$(GCOVR) --root . --object-directory coverage-build --exclude-directories 'coverage-build/CMakeFiles/[0-9.]+' --exclude '.*_test\.cc$$' --sonarqube coverage-build/sonarqube.xml --print-summary
+	$(GCOVR) --root . --object-directory coverage-build --exclude-directories 'coverage-build/CMakeFiles/[0-9.]+' --exclude '.*_test\.cc$$' \
+		--exclude-throw-branches --exclude-unreachable-branches --sonarqube coverage-build/sonarqube.xml --print-summary
 	@echo "Coverage report generated in coverage-report/index.html"
 
 # Line coverage floor in percent, checked in CI for the code without a GUI
