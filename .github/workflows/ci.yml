@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, standardize-repo]
+    branches: [main, standardize-repo, scratch/sonar-cfamily]
   pull_request:
     branches: [main]
     # ready_for_review re-runs the checks, including the SonarCloud scan,
