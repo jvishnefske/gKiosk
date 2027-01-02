@@ -68,6 +68,15 @@ class AxisTracker {
  */
 std::optional<std::string> cookie_dir(const DataEnvironment &env);
 
+/**
+ * Controller device path from KIOSK_JOYSTICK, copied one character at a time
+ * from the characters a device path may hold (letters, digits and
+ * / . _ - : + @, as in /dev/input/js0 or a /dev/input/by-id link). Empty
+ * when the value is not an absolute path, holds any other character, or has
+ * a . or .. path component: such a value names no controller.
+ */
+std::optional<std::string> joystick_path(const char *requested);
+
 /** URL to show: KIOSK_URL when set, otherwise https://example.com/. */
 std::string home_url(const char *kiosk_url);
 

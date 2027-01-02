@@ -53,7 +53,7 @@ display, drives it with a fake controller and stops it with SIGTERM.
 | Environment Variable | Default | Description |
 |---------------------|---------|-------------|
 | `KIOSK_URL` | `https://example.com/` | URL to display in kiosk mode |
-| `KIOSK_JOYSTICK` | first `/dev/input/js*` | Controller device to read instead of scanning `/dev/input` |
+| `KIOSK_JOYSTICK` | first `/dev/input/js*` | Controller device to read instead of scanning `/dev/input`: an absolute path of letters, digits and `/ . _ - : + @`, with no `.` or `..` component. Any other value opens no controller |
 | `XDG_DATA_HOME` | `$HOME/.local/share` | Cookies are stored in `$XDG_DATA_HOME/gkiosk/cookies.sqlite`. With neither this nor `HOME` set, cookies are kept in memory only |
 
 ## Gamepad

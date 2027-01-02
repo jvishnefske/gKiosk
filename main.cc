@@ -47,11 +47,13 @@ static void setup_persistent_cookies(WebKitWebContext *context) {
                                                  WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
 }
 
-// The controller to read: KIOSK_JOYSTICK when set, else the first
+// The controller to read: KIOSK_JOYSTICK when set (an absolute device path,
+// see kiosk::joystick_path; any other value opens nothing), else the first
 // /dev/input/js* device.
 static int open_joystick() {
     if (const char *device = std::getenv("KIOSK_JOYSTICK"); device != nullptr && *device != '\0') {
-        return kiosk::open_joystick_device(device);
+        const std::optional<std::string> path = kiosk::joystick_path(device);
+        return path ? kiosk::open_joystick_device(*path) : -1;
     }
     return kiosk::find_joystick("/dev/input");
 }

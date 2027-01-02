@@ -122,6 +122,23 @@ void test_cookie_dir(Checker &expect) {
     expect(kiosk::cookie_dir(env) == "/home/kiosk/.local/share/gkiosk", "empty XDG_DATA_HOME falls back to HOME");
 }
 
+void test_joystick_path(Checker &expect) {
+    expect(kiosk::joystick_path("/dev/input/js0") == "/dev/input/js0", "a js device node is kept");
+    expect(kiosk::joystick_path("/dev/input/by-id/usb-Pad_Co._X+1@2:3-joystick") ==
+               "/dev/input/by-id/usb-Pad_Co._X+1@2:3-joystick",
+           "every allowed character is kept");
+    expect(kiosk::joystick_path("/tmp/tmp.Ab12/js0") == "/tmp/tmp.Ab12/js0", "a dot inside a name is kept");
+    expect(!kiosk::joystick_path(nullptr).has_value(), "unset names no device");
+    expect(!kiosk::joystick_path("").has_value(), "empty names no device");
+    expect(!kiosk::joystick_path("dev/input/js0").has_value(), "a relative path names no device");
+    expect(!kiosk::joystick_path("/dev/input/js 0").has_value(), "a space names no device");
+    expect(!kiosk::joystick_path("/dev/input/js0\n").has_value(), "a control character names no device");
+    expect(!kiosk::joystick_path("/dev/../etc/shadow").has_value(), "a .. component names no device");
+    expect(!kiosk::joystick_path("/dev/input/..").has_value(), "a trailing .. component names no device");
+    expect(!kiosk::joystick_path("/dev/./input/js0").has_value(), "a . component names no device");
+    expect(kiosk::joystick_path("/dev/input/..js0") == "/dev/input/..js0", "dots inside a name are no component");
+}
+
 void test_home_url(Checker &expect) {
     expect(kiosk::home_url(nullptr) == "https://example.com/", "default URL when KIOSK_URL is unset");
     expect(kiosk::home_url("https://kiosk.test/app") == "https://kiosk.test/app", "KIOSK_URL is used verbatim");
@@ -139,6 +156,7 @@ int main() {
     test_tracker_ignores_unmapped_axes(expect);
     test_tracker_reset_forgets_held_directions(expect);
     test_cookie_dir(expect);
+    test_joystick_path(expect);
     test_home_url(expect);
 
     if (expect.failures() != 0) {
