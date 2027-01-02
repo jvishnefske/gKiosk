@@ -27,9 +27,13 @@ coverage-build: coverage-build/build.ninja
 # capturing, so that lcov's consistency checks never look at them) ('/usr/*' on Debian
 # and Ubuntu, '/nix/*' on NixOS, '*/boost/*'), which are not this project's
 # code, and the unit tests themselves ('*_test.cc'), whose failure-reporting
-# lines only run when a test fails and would otherwise count as uncovered.
+# lines only run when a test fails and would otherwise count against the
+# coverage floor.
 # coverage-build/sonarqube.xml is the same data in SonarQube's generic
-# coverage format, for the SonarCloud scan (sonar.coverageReportPaths).
+# coverage format, for the SonarCloud scan (sonar.coverageReportPaths). It
+# keeps the unit tests: they are SonarCloud sources (its C/C++ analyzer
+# ignores sonar.tests), and a source missing from the report counts as
+# wholly uncovered there.
 # Its branches are the ones in the source: the exception-handling edges gcc
 # adds to every call that may throw, and branches gcc marks unreachable,
 # are not counted (gcovr --exclude-throw-branches/--exclude-unreachable-branches).
@@ -47,7 +51,7 @@ coverage: coverage-build
 		--exclude '/usr/*' --exclude '/nix/*' --exclude '*/boost/*'
 	lcov --remove coverage-build/coverage.info '/usr/*' '/nix/*' '*/boost/*' '*_test.cc' --output-file coverage-build/coverage.info --ignore-errors unused
 	genhtml coverage-build/coverage.info --output-directory coverage-report
-	$(GCOVR) --root . --object-directory coverage-build --exclude-directories 'coverage-build/CMakeFiles/[0-9.]+' --exclude '.*_test\.cc$$' \
+	$(GCOVR) --root . --object-directory coverage-build --exclude-directories 'coverage-build/CMakeFiles/[0-9.]+' \
 		--exclude-throw-branches --exclude-unreachable-branches --sonarqube coverage-build/sonarqube.xml --print-summary
 	@echo "Coverage report generated in coverage-report/index.html"
 

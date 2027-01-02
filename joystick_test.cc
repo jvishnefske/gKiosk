@@ -143,17 +143,22 @@ void test_bad_descriptor(Checker &expect) {
     expect(actions.empty() && result == ReadResult::Disconnected, "a read error other than EAGAIN disconnects");
 }
 
-/** A private scratch directory, removed with everything in it at the end. */
+/**
+ * A private scratch directory, removed with everything in it at the end. It
+ * is made in the working directory (the build tree the tests run from), not
+ * in a shared, world-writable one such as /tmp, so no other user can place
+ * or swap files in it.
+ */
 class TempDir {
   public:
     TempDir() {
-        // mkdtemp creates the directory with mode 0700, under TMPDIR.
-        std::string pattern = (std::filesystem::temp_directory_path() / "gkiosk-test-XXXXXX").string();
+        // mkdtemp creates the directory with mode 0700 and a unique name.
+        std::string pattern = "gkiosk-test-XXXXXX";
         if (mkdtemp(pattern.data()) == nullptr) {
             std::perror("mkdtemp");
             std::exit(2);
         }
-        m_path = pattern;
+        m_path = std::filesystem::absolute(pattern).string();
     }
     TempDir(const TempDir &) = delete;
     TempDir &operator=(const TempDir &) = delete;
