@@ -104,8 +104,7 @@ std::optional<std::string> joystick_path(const char *requested) {
         }
         path.push_back(path_chars[index]);
     }
-    const std::string padded = path + "/";
-    if (padded.find("/./") != std::string::npos || padded.find("/../") != std::string::npos) {
+    if (const std::string padded = path + "/"; padded.contains("/./") || padded.contains("/../")) {
         return std::nullopt;
     }
     return path;

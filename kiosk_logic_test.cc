@@ -127,7 +127,7 @@ void test_joystick_path(Checker &expect) {
     expect(kiosk::joystick_path("/dev/input/by-id/usb-Pad_Co._X+1@2:3-joystick") ==
                "/dev/input/by-id/usb-Pad_Co._X+1@2:3-joystick",
            "every allowed character is kept");
-    expect(kiosk::joystick_path("/tmp/tmp.Ab12/js0") == "/tmp/tmp.Ab12/js0", "a dot inside a name is kept");
+    expect(kiosk::joystick_path("/dev/input/by-path/pci-0000.00-js0") == "/dev/input/by-path/pci-0000.00-js0", "a dot inside a name is kept");
     expect(!kiosk::joystick_path(nullptr).has_value(), "unset names no device");
     expect(!kiosk::joystick_path("").has_value(), "empty names no device");
     expect(!kiosk::joystick_path("dev/input/js0").has_value(), "a relative path names no device");
