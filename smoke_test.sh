@@ -129,4 +129,15 @@ wait_for "the cookie directory warning" kiosk_logged "cannot create $work/file/g
 sleep 1
 stop "cookie dir not creatable"
 
+# 4. A KIOSK_JOYSTICK with a .. component names no controller: the kiosk
+#    runs but does not open the FIFO that the path leads to.
+start XDG_DATA_HOME="$work/file" KIOSK_JOYSTICK="$work/../${work##*/}/js0"
+wait_for "the cookie directory warning" kiosk_logged "cannot create $work/file/gkiosk"
+sleep 2
+if kiosk_has_open "$work/js0"; then
+    echo "FAIL: a KIOSK_JOYSTICK path with a .. component was opened" >&2
+    exit 1
+fi
+stop "joystick path with .."
+
 echo "smoke test passed"

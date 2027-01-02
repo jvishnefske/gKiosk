@@ -1,5 +1,7 @@
 #include "kiosk_logic.h"
 
+#include <string_view>
+
 namespace kiosk {
 
 namespace {
@@ -85,6 +87,27 @@ std::optional<std::string> cookie_dir(const DataEnvironment &env) {
         return std::string(env.home) + "/.local/share/gkiosk";
     }
     return std::nullopt;
+}
+
+std::optional<std::string> joystick_path(const char *requested) {
+    static constexpr std::string_view path_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                                   "abcdefghijklmnopqrstuvwxyz"
+                                                   "0123456789/._-:+@";
+    if (requested == nullptr || *requested != '/') {
+        return std::nullopt;
+    }
+    std::string path;
+    for (const char *c = requested; *c != '\0'; ++c) {
+        const std::size_t index = path_chars.find(*c);
+        if (index == std::string_view::npos) {
+            return std::nullopt;
+        }
+        path.push_back(path_chars[index]);
+    }
+    if (const std::string padded = path + "/"; padded.contains("/./") || padded.contains("/../")) {
+        return std::nullopt;
+    }
+    return path;
 }
 
 std::string home_url(const char *kiosk_url) {
